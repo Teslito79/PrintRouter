@@ -469,7 +469,7 @@ class WalkinScreen(Screen):
     HINTS = ("Get Quote: a customer at the counter (name and phone needed).   Add Email: an order that came by email.",
              "Copy counter: count copies made at the copier.   Print Jobs: orders ready to print.",
              "Orders: open orders, search, Collected.   Customers: spending and loyalty.   "
-             "Leave for pickup: a job already done, straight to Ready for pickup.")
+             "Leave for pickup: a job done outside ORCA, with its price, straight to the pickup shelf.")
 
     def __init__(self, ctx, on_back):
         super().__init__(ctx, "Walk-in", on_back, size="1160x720")
@@ -495,8 +495,9 @@ class WalkinScreen(Screen):
         self.open_quote("email")
 
     def open_quote_pickup(self):
-        """A job already done at the counter: a number, straight to Ready for pickup, nothing printed (12-01_01)."""
-        self.open_quote("pickup")
+        """A job made and priced outside ORCA: the short form (2026-12-01_02), straight to Ready for pickup."""
+        self.win.withdraw()
+        PickupScreen(self.ctx, on_back=self.show)
 
     def open_orders(self):
         """Orders (moved here from the main menu, 2026-11-19_08): Back returns to the Walk-in menu."""
@@ -1296,7 +1297,7 @@ class QuoteScreen(Screen):
     """Items with their prices, loyalty, change price, the customer, Place order (or discard)."""
 
     def __init__(self, ctx, mode, on_back):
-        title = {"quote": "Get Quote", "email": "Add Email", "pickup": "Leave for pickup"}[mode]
+        title = {"quote": "Get Quote", "email": "Add Email"}[mode]
         super().__init__(ctx, title, on_back, size="1320x900")
         self.mode = mode
         self.items = []
@@ -1341,8 +1342,6 @@ class QuoteScreen(Screen):
         self.box.grid(row=0, column=1, sticky="nsew", padx=(12, 0))
         self.box.columnconfigure(0, weight=1)
         filedrop.target(self.box, lambda paths, x, y: self.drop_in_box(paths))
-        if mode == "pickup":  # nothing prints: no files (2026-12-01_01)
-            self.box.grid_remove()
         self.editor_error = ttk.Label(self.editor, text="", style="Bad.TLabel", wraplength=380, justify="left")
         self.editor_error.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
@@ -1361,9 +1360,8 @@ class QuoteScreen(Screen):
         row.grid(row=1, column=0, sticky="w", pady=(6, 0))
         ttk.Button(row, text="Edit", command=self.edit_item).pack(side="left")
         ttk.Button(row, text="Remove", command=self.remove_item).pack(side="left", padx=(8, 0))
-        if mode != "pickup":  # Leave for pickup takes no files (2026-12-01_01)
-            ttk.Label(row, text="Drop files in the box next to Add item, or onto an item in the list.",
-                      style="Small.TLabel").pack(side="left", padx=(16, 0))
+        ttk.Label(row, text="Drop files in the box next to Add item, or onto an item in the list.",
+                  style="Small.TLabel").pack(side="left", padx=(16, 0))
         filedrop.target(self.tree, self.drop_on_list)
         self.notes = ttk.Label(right, text="", style="Small.TLabel", justify="left", wraplength=760)
         self.notes.grid(row=2, column=0, sticky="w", pady=(4, 0))
@@ -1392,17 +1390,17 @@ class QuoteScreen(Screen):
         # The customer
         cust = ttk.LabelFrame(f, text="Customer", padding=12, style="Section.TLabelframe")
         cust.grid(row=3, column=0, sticky="we", pady=(12, 0))
-        need = "required" if mode in ("quote", "pickup") else "at least one of the three"
+        need = "required" if mode == "quote" else "at least one of the three"
         self.cust_vars = {k: tk.StringVar() for k in ("name", "phone", "email")}
         for c, (key, label) in enumerate((("name", "Name"), ("phone", "Phone"), ("email", "Email"))):
-            text = label + (" *" if mode in ("quote", "pickup") and key != "email" else "")
+            text = label + (" *" if mode == "quote" and key != "email" else "")
             ttk.Label(cust, text=text).grid(row=0, column=c * 2, sticky="w", padx=(0 if c == 0 else 18, 6))
             ttk.Entry(cust, textvariable=self.cust_vars[key], width=24, font=FONT).grid(row=0, column=c * 2 + 1)
         for key in ("phone", "email"):
             self.cust_vars[key].trace_add("write", lambda *_: self.lookup())
         info = ttk.Frame(cust)  # the hint and "Known customer" share one line (2026-11-17_11)
         info.grid(row=1, column=0, columnspan=6, sticky="w", pady=(4, 0))
-        ttk.Label(info, text=("* required. Email optional." if mode in ("quote", "pickup") else f"Name, phone, email: {need}."),
+        ttk.Label(info, text=("* required. Email optional." if mode == "quote" else f"Name, phone, email: {need}."),
                   style="Small.TLabel").pack(side="left")
         self.known = ttk.Label(info, text="", style="Good.TLabel")
         self.known.pack(side="left", padx=(24, 0))
@@ -1419,7 +1417,7 @@ class QuoteScreen(Screen):
         self.shelf_signature = None
         ttk.Label(actions, text="").pack(side="left", padx=(0, 22))
         ttk.Button(actions, text="Discard", command=self.discard).pack(side="left", padx=(0, 10))
-        self.place_btn = ttk.Button(actions, text="Leave for pickup" if mode == "pickup" else "Place order",
+        self.place_btn = ttk.Button(actions, text="Place order",
                                     style="Print.TButton", command=self.place)
         self.place_btn.pack(side="left")
         self.build_options()
@@ -2025,7 +2023,7 @@ class QuoteScreen(Screen):
         if self.priced["problems"]:
             messagebox.showwarning(parent=self.win, title="ORCA", message="\n".join(self.priced["problems"]))
             return
-        if self.mode in ("quote", "pickup") and (not name or not wo.norm_phone(phone)):
+        if self.mode == "quote" and (not name or not wo.norm_phone(phone)):
             messagebox.showwarning(parent=self.win, title="ORCA", message="Name and phone are both needed.")
             return
         if self.mode == "email" and not (name or wo.norm_phone(phone) or wo.norm_email(email)):
@@ -2058,7 +2056,7 @@ class QuoteScreen(Screen):
                 customer = {"id": "x" + uuid.uuid4().hex[:10], "name": name}
             customer = dict(customer, entered_name=name, entered_phone=phone, entered_email=email)
             order = wo.place(self.items, self.priced, customer, self.mode, self.priced["loyalty"], keep_data=keep,
-                             shelf=self.shelf.get(), done_by_hand=self.mode == "pickup")
+                             shelf=self.shelf.get())
         except ValueError as e:
             messagebox.showwarning(parent=self.win, title="ORCA", message=str(e))
             return
@@ -2072,7 +2070,7 @@ class QuoteScreen(Screen):
         """Add this quote's items to the customer's open order (2026-11-24_02): priced again as one, the number
         window says "Added to #123"."""
         try:
-            order = wo.add_items(order, self.items, self.rounding, done_by_hand=self.mode == "pickup")
+            order = wo.add_items(order, self.items, self.rounding)
         except ValueError as e:
             messagebox.showwarning(parent=self.win, title="ORCA", message=str(e))
             return
@@ -2109,6 +2107,155 @@ class QuoteScreen(Screen):
         self.loyalty.set("Automatic")
         self.cancel_edit()
         self.reprice()
+
+
+class PickupScreen(Screen):
+    """Leave for pickup (2026-12-01_02; Tesla: "basic, include price, phone, email or name, and the size"): a job
+    made and priced outside ORCA put on the pickup shelf. Name, phone or email (one is enough), What is it, the price
+    staff type, Small / Big; no items, no price list, no files. Always a new order, straight to Ready for pickup."""
+
+    NEED_WHO = "Type a name, phone or email"
+    NEED_PRICE = "Type the price, for example 12.50"
+
+    def __init__(self, ctx, on_back):
+        super().__init__(ctx, "Leave for pickup", on_back, size="820x640")
+        style = ttk.Style(self.win)
+        style.configure("Shelf.TButton", font=("Segoe UI", 15, "bold"), padding=(30, 14))
+        style.configure("Shelf.Print.TButton", font=("Segoe UI", 15, "bold"), padding=(30, 14))
+        style.configure("Pickup.Print.TButton", font=("Segoe UI", 13, "bold"), padding=(22, 10))
+        f = ttk.Frame(self.frame)
+        f.grid(row=2, column=0, sticky="n", pady=(20, 0))
+        self.filled_from = None
+        self.vars = {k: tk.StringVar() for k in ("name", "phone", "email", "what", "price")}
+        r = 0
+        for key, label in (("name", "Name"), ("phone", "Phone"), ("email", "Email")):
+            ttk.Label(f, text=label).grid(row=r, column=0, sticky="w", pady=4, padx=(0, 12))
+            ttk.Entry(f, textvariable=self.vars[key], width=34, font=FONT).grid(row=r, column=1, sticky="w", pady=4)
+            r += 1
+        info = ttk.Frame(f)  # the hint and "Known customer" share one line
+        info.grid(row=r, column=1, sticky="w", pady=(0, 10))
+        ttk.Label(info, text="Name, phone or email: at least one.", style="Small.TLabel").pack(side="left")
+        self.known = ttk.Label(info, text="", style="Good.TLabel")
+        self.known.pack(side="left", padx=(18, 0))
+        r += 1
+        ttk.Label(f, text="What is it").grid(row=r, column=0, sticky="w", pady=4, padx=(0, 12))
+        ttk.Entry(f, textvariable=self.vars["what"], width=34, font=FONT).grid(row=r, column=1, sticky="w", pady=4)
+        ttk.Label(f, text=f"Optional, for example \u201c50 business cards\u201d. Empty: \u201c{wo.DONE_NAME}\u201d.",
+                  style="Small.TLabel").grid(row=r + 1, column=1, sticky="w", pady=(0, 10))
+        r += 2
+        ttk.Label(f, text="Price (EUR)").grid(row=r, column=0, sticky="w", pady=4, padx=(0, 12))
+        self.price_entry = ttk.Entry(f, textvariable=self.vars["price"], width=12, font=FONT)
+        self.price_entry.grid(row=r, column=1, sticky="w", pady=4)
+        r += 1
+        ttk.Label(f, text="Size on the shelf").grid(row=r, column=0, sticky="w", pady=(14, 4), padx=(0, 12))
+        sizes = ttk.Frame(f)
+        sizes.grid(row=r, column=1, sticky="w", pady=(14, 4))
+        self.shelf = tk.StringVar(value="small")
+        self.shelf_buttons = {}
+        for value, text in (("small", "Small"), ("big", "Big")):
+            b = ttk.Button(sizes, text=text, width=8, command=lambda v=value: self.set_shelf(v))
+            b.pack(side="left", padx=(0, 10))
+            self.shelf_buttons[value] = b
+        r += 1
+        self.reason = ttk.Label(f, text="", style="Bad.TLabel")
+        self.reason.grid(row=r, column=0, columnspan=2, sticky="w", pady=(16, 0))
+        r += 1
+        actions = ttk.Frame(f)
+        actions.grid(row=r, column=0, columnspan=2, sticky="e", pady=(10, 0))
+        ttk.Button(actions, text="Cancel", command=self.cancel).pack(side="left", padx=(0, 10))
+        self.place_btn = ttk.Button(actions, text="Leave for pickup", style="Pickup.Print.TButton", command=self.place)
+        self.place_btn.pack(side="left")
+        for key in ("phone", "email"):
+            self.vars[key].trace_add("write", lambda *_: self.lookup())
+        for v in self.vars.values():
+            v.trace_add("write", lambda *_: self.check())
+        self.set_shelf("small")
+        self.check()
+        self.ready()
+
+    def set_shelf(self, value):
+        self.shelf.set(value)
+        for v, b in self.shelf_buttons.items():
+            b.configure(style="Shelf.Print.TButton" if v == value else "Shelf.TButton")
+
+    def values(self):
+        return {k: v.get().strip() for k, v in self.vars.items()}
+
+    def problem(self):
+        """Why Leave for pickup can't be pressed yet, or ""."""
+        v = self.values()
+        if not (v["name"] or wo.norm_phone(v["phone"]) or wo.norm_email(v["email"])):
+            return self.NEED_WHO
+        if wo.typed_price(v["price"]) is None:
+            return self.NEED_PRICE
+        return ""
+
+    def check(self):
+        why = self.problem()
+        self.reason.config(text=why)
+        self.place_btn.state(["disabled"] if why else ["!disabled"])
+
+    def lookup(self):
+        """A phone or email ORCA knows fills in the name, as in Get Quote."""
+        c = wo.Customers().lookup(self.vars["phone"].get(), self.vars["email"].get())
+        if c and c["id"] != self.filled_from:
+            self.filled_from = c["id"]
+            self.vars["name"].set(c["name"])
+            self.known.config(text=f"Known customer: {c['name']} ({', '.join(c['phones'] + c['emails'])})")
+        elif not c and self.filled_from is not None:
+            self.filled_from = None
+            self.known.config(text="")
+
+    def cancel(self):
+        """Asks only when something was typed."""
+        if any(self.values().values()) and not messagebox.askyesno(
+                parent=self.win, title="ORCA", message="Leave without placing it? Nothing is saved."):
+            return
+        self.back()
+
+    def place(self):
+        if self.problem():
+            self.check()
+            return
+        v = self.values()
+        name, phone, email = v["name"], v["phone"], v["email"]
+        price = wo.typed_price(v["price"])
+        customers = wo.Customers()
+        keep, join = False, None
+        if wo.norm_phone(phone) or wo.norm_email(email):
+            keep = True
+            if not customers.known(phone, email):  # the first-time question, as at Place order
+                keep = ask_keep(self.win)
+                if keep is None:
+                    return  # closed: nothing is placed
+            clash = customers.conflict(phone, email)
+            if keep and clash:
+                join = messagebox.askyesno(parent=self.win, title="ORCA",
+                                           message=f"This phone is {clash[0]['name'] or clash[0]['folder']} and this "
+                                                   f"email is {clash[1]['name'] or clash[1]['folder']} in ORCA. "
+                                                   f"Same customer?")
+        try:
+            if keep:
+                known = customers.lookup(phone, email)
+                loyalty = (int(known.get("loyalty") or 0) if known and known.get("loyalty_mode") == "manual"
+                           else "auto")  # a level set by hand stays set by hand
+                customer = customers.resolve(name, phone, email, loyalty, join=join)
+            else:  # a name only, or Don't keep: no record
+                customer = {"id": "x" + uuid.uuid4().hex[:10], "name": name}
+            customer = dict(customer, entered_name=name, entered_phone=phone, entered_email=email)
+            order = wo.place_typed(customer, v["what"], price, shelf=self.shelf.get(), keep_data=keep)
+        except ValueError as e:
+            messagebox.showwarning(parent=self.win, title="ORCA", message=str(e))
+            return
+        except OSError as e:
+            messagebox.showwarning(parent=self.win, title="ORCA", message=f"Could not make the order folder.\n\n{e}")
+            return
+        self.placed_number = order["number"]
+        self.number_dialog = NumberDialog(self.win, order)
+        for var in self.vars.values():
+            var.set("")
+        self.set_shelf("small")
+        self.check()
 
 
 def order_total_text(order):
@@ -2227,6 +2374,8 @@ class NumberDialog:
             before = (order.get("added") or [{}])[-1].get("total_before")
             total = f"New total: {total}" + (f" (was {euro(before)})" if before is not None else "")
         done = all(order["items"][i].get("done_by_hand") for i in self.indexes)
+        if order.get("price_typed") and added is None:
+            total = f"Price: {total} (typed by staff)"  # Leave for pickup (2026-12-01_02)
         lines = [customer_text(order["customer"]), total]
         if order["status"] == "ready_for_pickup" and done:
             lines.append("Ready for pickup (done at the counter): nothing is printed.")
@@ -2402,6 +2551,10 @@ class OrderList(Screen):
             pass
 
     def item_state(self, order, item):
+        if item["kind"] == "done_by_hand":  # Leave for pickup (2026-12-01_02)
+            return ("done at the counter · price typed by staff", "Small.TLabel")
+        if wo.done_item(item):  # Leave for pickup orders from 2026-12-01_01 (whole items)
+            return ("done at the counter", "Small.TLabel")
         if item["kind"] == "product":
             return self.product_state(order, item)
         f = wo.item_file(order, item)

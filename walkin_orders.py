@@ -357,64 +357,47 @@ def done_item(item):
     return bool(item.get("done_by_hand"))
 
 
-def log_done(order, indexes, rules=None):
-    """Leave for pickup: the items' prints in print_log.csv (source walk-in, order #105), from the counts the price
-    uses (walkin_pricing.needs), one line per item and sheet size, so the Counter sees the work. Once."""
-    import csv
-    import jobs
-    import walkin_prices
-    import walkin_pricing
-    pl = walkin_prices.current()
-    path = routing.app_dir() / jobs.LOG_FILE
-    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    rows = []
-    for i in indexes:
-        item = order["items"][i]
-        try:
-            need = walkin_pricing.needs(pl, item, _rules(rules))
-        except Exception:
-            continue
-        p = walkin_pricing.product_of(item) if item["kind"] == "product" else None
-        for size in ("A4", "A3"):
-            col, bw = need.copies.get((size, "color"), 0), need.copies.get((size, "bw"), 0)
-            papers = [u for u in need.uses if u["kind"] == "paper" and u.get("size") == size]
-            if not col and not bw:
-                continue
-            sheets = sum(u.get("count") or 0 for u in papers)
-            colour = "mixed" if col and bw else "color" if col else "bw"
-            rows.append([stamp, f"#{order['number']} {item['folder']}", "", "", colour, "", size, "", "", "",
-                         "done at the counter", "done at the counter", sheets, "", "walk-in", f"#{order['number']}",
-                         p["name"] if p else "Document", item.get("qty", "") if p else "", size, col, bw,
-                         papers[0]["name"] if papers else ""])
-    if not rows:
-        return 0
-    try:
-        jobs._upgrade_header(path)
-        new = not path.exists()
-        with open(path, "a", newline="", encoding="utf-8-sig") as f:
-            w = csv.writer(f)
-            if new:
-                w.writerow(jobs.LOG_COLUMNS)
-            w.writerows(rows)
-    except OSError:
-        pass  # the log must never stop an order
-    return len(rows)
+DONE_NAME = "Done at the counter"  # Leave for pickup's item when What is it is left empty (2026-12-01_02)
 
 
-def _done_bookkeeping(order, indexes, rules=None):
-    """The prints logged and the paper taken, once per Leave for pickup (its key in order["stock_taken"])."""
-    key = f"done:{','.join(str(i) for i in indexes)}"
-    taken = order.setdefault("stock_taken", [])
-    if key in taken:
-        return
-    log_done(order, indexes, rules)
-    try:  # Inventory (19_03): the paper now, the finishing at Collected as for any order; never blocks
-        import inventory
-        inventory.take_done(order, indexes, rules=_rules(rules))
-    except Exception:
-        pass
-    taken.append(key)
-    save_order(order)
+def typed_price(text):
+    """Leave for pickup's Price (EUR): a number 0 or more, comma or point ("12,50" = 12.50); None otherwise."""
+    t = str(text or "").strip().replace(" ", "")
+    if t.count(",") == 1 and "." not in t:
+        t = t.replace(",", ".")
+    if not re.fullmatch(r"\d+(\.\d{0,2})?|\.\d{1,2}", t):
+        return None
+    return round(float(t), 2)
+
+
+def place_typed(customer, what, price, shelf="small", keep_data=True):
+    """Leave for pickup (2026-12-01_02): a job made and priced outside ORCA. One item (kind "done_by_hand", the
+    typed name, the typed price), total = the price, no loyalty, no rounding; straight to Ready for pickup with
+    the number of its shelf. The order folder only: no item folders, no .cdr, no parts, nothing printed, nothing
+    in print_log.csv or Inventory. Returns the order, or raises ValueError with the message for staff."""
+    price = round(float(price), 2)
+    name = " ".join(str(what or "").split()) or DONE_NAME
+    with LOCK:
+        shelf = "big" if shelf == "big" else "small"
+        number = next_number(shelf)
+        if number is None:
+            raise ValueError(f"All order numbers #{FIRST}-#{LAST} are in use. Collect or cancel an order first.")
+        folder = open_dir() / f"#{number}"
+        folder.mkdir(parents=True)
+        item = {"kind": "done_by_hand", "name": name, "description": name, "folder": "", "price": price,
+                "note": "price typed by staff", "working": [], "file": None, "sheets": None, "done_by_hand": True}
+        stamp = now()
+        order = {"format": 1, "number": number, "source": "pickup", "created": stamp,
+                 "customer": {"id": customer["id"], "name": customer.get("entered_name", customer.get("name", "")),
+                              "phone": customer.get("entered_phone", ""), "email": customer.get("entered_email", "")},
+                 "loyalty": {"level": 0, "pct": None, "amount": 0.0},
+                 "items": [item], "volume": 0.0, "total": price, "changed_total": None, "rounding": None,
+                 "keep_data": bool(keep_data), "status": "ready_for_pickup", "done_by_hand": True,
+                 "price_typed": True,
+                 "times": {"placed": stamp, "printed": None, "ready": stamp, "collected": None, "cancelled": None},
+                 "paid": None, "shelf": shelf, "_folder": folder}
+        save_order(order)
+        return order
 
 
 def save_order(order):
@@ -461,7 +444,7 @@ def list_history():
     return out
 
 
-def place(items, priced, customer, source, loyalty_line, keep_data=True, shelf="small", done_by_hand=False):
+def place(items, priced, customer, source, loyalty_line, keep_data=True, shelf="small"):
     """Make the order: the lowest free number, its folder with one subfolder per item, order.json.
     The total due is priced["due"] (the staff's rounding, priced["rounding"]): kept as changed_total.
     keep_data False (Don't keep): customer is only what was typed, with an id of its own and no record.
@@ -480,8 +463,6 @@ def place(items, priced, customer, source, loyalty_line, keep_data=True, shelf="
             (folder / sub).mkdir()
             out_items.append(dict(item, description=walkin_pricing.describe(item), folder=sub, price=line["price"],
                                   note=line["note"], working=line.get("working", []), file=None, sheets=None))
-            if done_by_hand:
-                out_items[-1]["done_by_hand"] = True  # Leave for pickup (2026-12-01_01): already made
         order = {"format": 1, "number": number, "source": source, "created": now(),
                  "customer": {"id": customer["id"], "name": customer.get("entered_name", customer["name"]),
                               "phone": customer.get("entered_phone", ""), "email": customer.get("entered_email", "")},
@@ -492,13 +473,6 @@ def place(items, priced, customer, source, loyalty_line, keep_data=True, shelf="
                  "rounding": priced.get("rounding"), "keep_data": bool(keep_data), "status": "waiting",
                  "times": {"placed": now(), "printed": None, "ready": None, "collected": None, "cancelled": None},
                  "paid": None, "shelf": shelf, "_folder": folder}
-        if done_by_hand:  # nothing to print: straight to Ready for pickup, no .cdr, no parts, no cover sheet
-            order["done_by_hand"] = True
-            order["status"] = "ready_for_pickup"
-            order["times"]["printed"] = order["times"]["ready"] = now()
-            save_order(order)
-            _done_bookkeeping(order, list(range(len(out_items))))
-            return order
         save_order(order)
         prepare_products(order)
         return order
@@ -590,6 +564,8 @@ def open_orders_for(phone="", email="", customers=None):
     for order in list_open():
         c = order.get("customer") or {}
         typed_phone, typed_email = norm_phone(c.get("phone", "")), norm_email(c.get("email", ""))
+        if order.get("price_typed"):  # Leave for pickup (2026-12-01_02): priced outside ORCA, never added to
+            continue
         if c.get("id") in ids or (phone and typed_phone == phone) or (email and typed_email == email):
             out.append(order)
     return sorted(out, key=lambda o: o["created"])
@@ -606,7 +582,7 @@ def price_with(order, new_items, rounding=None, pl=None, rules=None):
                                       rules=rules)
 
 
-def add_items(order, new_items, rounding=None, pl=None, rules=None, done_by_hand=False):
+def add_items(order, new_items, rounding=None, pl=None, rules=None):
     """Append new items to an open order (written safely, like place): their folders, CorelDRAW files and
     Options.txt; the whole order priced again (rounding reset, then the screen's applied); an "added" record. Returns
     the order. Raises ValueError with the message for staff."""
@@ -624,7 +600,7 @@ def add_items(order, new_items, rounding=None, pl=None, rules=None, done_by_hand
             raise ValueError("\n".join(priced["problems"]))
         before = price_due(order)
         parts = order.get("parts") or {}
-        sent = bool(parts) and not done_by_hand  # items done at the counter never print: no new round
+        sent = bool(parts)
         all_collected = sent and all(p["state"] == "collected" for p in parts.values())
         rnd = current_round(order)
         if sent:  # the items already sent print no more: the new ones get a round of their own
@@ -635,8 +611,6 @@ def add_items(order, new_items, rounding=None, pl=None, rules=None, done_by_hand
             (folder / sub).mkdir(exist_ok=True)
             order["items"].append(dict(item, description=walkin_pricing.describe(item), folder=sub, price=0.0,
                                        note="", working=[], file=None, sheets=None, round=rnd))
-            if done_by_hand:
-                order["items"][-1]["done_by_hand"] = True
         for item, line in zip(order["items"], priced["lines"]):  # every item's price and working, as placed now
             item.update(price=line["price"], note=line["note"], working=line.get("working", []))
         loyalty = priced.get("loyalty") or {}
@@ -650,18 +624,13 @@ def add_items(order, new_items, rounding=None, pl=None, rules=None, done_by_hand
             order["shelf"] = "big"  # the number stays; staff move it to the big shelf
         order.setdefault("added", []).append({"time": now(), "items": list(range(first, len(order["items"]) + 1)),
                                               "round": rnd, "total_before": before, "total_after": price_due(order),
-                                              "done_by_hand": bool(done_by_hand), "now_big": now_big})
-        if done_by_hand:  # already done: the order stays as it is (Ready for pickup only when everything is done)
-            pass
-        elif all_collected:  # printed (or ready for pickup): the new round starts now
+                                              "now_big": now_big})
+        if all_collected:  # printed (or ready for pickup): the new round starts now
             next_round(order)
         elif not sent and order["status"] not in ("waiting", "ready_to_print"):
             order["status"] = "waiting"
         save_order(order)
         clear_cache()
-        if done_by_hand:
-            _done_bookkeeping(order, list(range(first - 1, len(order["items"]))), rules)
-            return refresh(order, rules)
         prepare_products(order, rules)
         return refresh(order, rules)
 
@@ -691,6 +660,8 @@ def item_index(order, item):
 
 
 def _files(order, item):
+    if item["kind"] == "done_by_hand":  # Leave for pickup (2026-12-01_02): no item folder, no files
+        return []
     folder = order["_folder"] / item["folder"]
     try:
         return sorted(p for p in folder.iterdir() if p.is_file() and not p.name.startswith((".", "~")))
@@ -935,7 +906,9 @@ def items_short(order):
     """'100 x Business cards; Document A4 12 pages x 2' (no name, phone or email)."""
     out = []
     for item in order["items"]:
-        if item["kind"] == "document":
+        if item["kind"] == "done_by_hand":  # Leave for pickup (2026-12-01_02): its typed name
+            out.append(item.get("name") or DONE_NAME)
+        elif item["kind"] == "document":
             pages = f"{item['pages']} page{'' if item['pages'] == 1 else 's'}"
             out.append(f"Document {item['size']} {pages} x {item['copies']}")
         else:
