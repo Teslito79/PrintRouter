@@ -23,7 +23,7 @@ rules.update(pending_folder=str(ADMIN / "pending"), orders_folder=str(ADMIN / "o
              finished_folder=str(ADMIN / "finished"), templates_folder=str(APP / "templates"))
 (ADMIN / "rules.json").write_text(json.dumps(rules), encoding="utf-8")
 helpers.use_temp_admin(ADMIN)
-import appicon, driverprint, inventory as inv, jobs, mainmenu, toners, walkin_orders as wo, walkin_prices
+import appicon, theme, driverprint, inventory as inv, jobs, mainmenu, toners, walkin_orders as wo, walkin_prices
 import walkin_pricing as P, walkin_screens as ws
 from tkinter import messagebox
 import window_shot
@@ -233,7 +233,9 @@ if dlg:
     dlg[0].destroy()
 orders = ws.OrdersScreen(menu, on_back=lambda: None); orders.win.geometry("1300x900+10+10"); pump(1.0)
 check("Orders shows a “Big” tag on the three big orders (#299, #298, #297)",
-      sum(1 for x in texts(orders.win) if x.strip() == "Big") == 3,
+      sum(1 for x in texts(orders.win) if x.strip() == "Big") == 3
+      and all(str(w.cget("background")).lower() == theme.WARN.lower() for w in all_w(orders.win)
+              if isinstance(w, tk.Label) and w.cget("text").strip() == "Big"),
       [x for x in texts(orders.win) if x.strip() == "Big"])
 window_shot.shot(orders.win, OUT / "orders_big_tag.png")
 orders.win.destroy()

@@ -2966,9 +2966,8 @@ class OrdersScreen(OrderList):
         who = ttk.Label(box, text=customer_text(order["customer"]), style="Head.TLabel")
         who.grid(row=0, column=1, sticky="w")
         if wo.shelf_of(order) == "big":  # the big shelf (2026-12-01_01): a small tag after the customer
-            ttk.Label(box, text="  Big  ", style="Tag.TLabel").grid(row=0, column=2, sticky="w", padx=(12, 0))
-            ttk.Style(box).configure("Tag.TLabel", background=theme.WARN, foreground=theme.BG,
-                                     font=("Segoe UI", 9, "bold"))
+            tk.Label(box, text=" Big ", background=theme.WARN, foreground=theme.BG, font=("Segoe UI", 9, "bold"),
+                     borderwidth=0).grid(row=0, column=2, sticky="w", padx=(12, 0))
         status = state or status_of(order)
         info = ttk.Label(box, text=f"{status}   ·   placed {when(order['times'].get('placed') or order['created'])}",
                          style="Good.TLabel" if order["status"] in ("printed", "ready_for_pickup") else "Small.TLabel")
