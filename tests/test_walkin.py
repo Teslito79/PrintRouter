@@ -174,7 +174,7 @@ check("a level with no % set takes nothing off and says so", r2["total"] == 16.8
 # ------------------------------------------------------------------ the Walk-in screen and Get Quote
 walkin = ws.WalkinScreen(menu, on_back=menu.show_menu)
 pump()
-check("Walk-in screen: Get Quote, Add Email, Print Jobs, Customers, Back", buttons(walkin.win) == ["← Back", "Get Quote", "Add Email", "Copy counter", "Print Jobs", "Orders", "Customers"],
+check("Walk-in screen: Get Quote, Add Email, Print Jobs, Customers, Back", buttons(walkin.win) == ["← Back", "Get Quote", "Add Email", "Copy counter", "Print Jobs", "Orders", "Customers", "Leave for pickup"],
       buttons(walkin.win))
 check("the price sheet reads fine: no yellow line", walkin.warn.cget("text") == "")
 window_shot.shot(walkin.win, OUT / "2_walkin.png")

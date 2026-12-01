@@ -222,8 +222,8 @@ def counter_lines(order, pl=None, rules=None):
     copies, papers, uses, extras, unknown = {}, {}, {}, {}, []
     rnd = order.get("round", 0)  # only the items printing now (items added later: 2026-11-24_02)
     for i, item in enumerate(order["items"], start=1):
-        if item.get("round", 0) != rnd:
-            continue
+        if item.get("round", 0) != rnd or item.get("done_by_hand"):
+            continue  # not printing now, or done at the counter (2026-12-01_01)
         try:
             need = walkin_pricing.needs(pl, item, rules)
         except Exception:  # an item ORCA can't read (a very old order)

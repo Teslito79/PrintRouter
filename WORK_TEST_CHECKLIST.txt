@@ -111,3 +111,7 @@ Paper tests for walk-in orders (branch walk-in-rebuild, 2026-11-17)
 24. Short edge: Add Email, a document item from a 2-page landscape PDF, Sides = Both sides, short
    edge (flip on top). Place the order and print it. Flip the sheet on its top edge: the back must be the
    right way up. Then cancel the test order.
+25. Leave for pickup and big numbers: Walk-in > Leave for pickup, one A4 document item, your own name
+   and phone, press Leave for pickup: it gets a low number (Small order: #1..), shows Ready for pickup,
+   and nothing is printed. Then Get Quote with an A3 item: Size on the shelf suggests Big, and Place
+   order gives a high number (Big order: #299 or the next one down). Cancel both orders in Orders.

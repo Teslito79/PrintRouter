@@ -301,9 +301,120 @@ def used_numbers():
     return nums
 
 
-def next_number():
+def next_number(shelf="small"):
+    """Small orders: the lowest free number from #100 up; big ones (2026-12-01_01, more shelf space): the highest free
+    number from #299 down. When the two meet, the nearest free one."""
     used = used_numbers()
-    return next((n for n in range(FIRST, LAST + 1) if n not in used), None)
+    numbers = range(LAST, FIRST - 1, -1) if shelf == "big" else range(FIRST, LAST + 1)
+    return next((n for n in numbers if n not in used), None)
+
+
+# ------------------------------------------------------------------ small or big on the shelf (2026-12-01_01)
+BIG_DEFAULT = {"a3": True, "spiral": True, "laminate_sheets_over": 20}
+
+
+def big_rule(rules=None):
+    """rules.json walkin_big_order: what makes an order Big (A3 sheets, spiral binding, lamination over n sheets)."""
+    rules = _rules(rules)
+    rule = dict(BIG_DEFAULT)
+    rule.update(rules.get("walkin_big_order") or {})
+    return rule
+
+
+def suggest_shelf(items, rules=None, pl=None):
+    """"big" when any item uses A3 sheets (A3 documents, products printed on A3, A3 lamination, C4 envelopes count as
+    A3) or has bulky finishing (spiral binding, or lamination on more than n sheets in the whole order); else
+    "small". Staff can change it before placing."""
+    import walkin_prices
+    import walkin_pricing
+    rule = big_rule(rules)
+    pl = pl or walkin_prices.current()
+    laminated = 0
+    for item in items:
+        try:
+            need = walkin_pricing.needs(pl, item, _rules(rules))
+        except Exception:
+            continue
+        a3 = any(size == "A3" for size, _ in need.copies) or any(
+            u.get("size") == "A3" or (u["kind"] == "lamination" and u["name"].endswith("A3")) for u in need.uses)
+        if rule.get("a3") and a3:
+            return "big"
+        if rule.get("spiral") and any(u["kind"] == "spiral" for u in need.uses):
+            return "big"
+        laminated += sum(u.get("count") or 0 for u in need.uses if u["kind"] == "lamination")
+    over = rule.get("laminate_sheets_over")
+    if over is not None and laminated > over:
+        return "big"
+    return "small"
+
+
+def shelf_of(order):
+    return order.get("shelf") or "small"
+
+
+def done_item(item):
+    """An item done at the counter (Leave for pickup): never printed, never waited on."""
+    return bool(item.get("done_by_hand"))
+
+
+def log_done(order, indexes, rules=None):
+    """Leave for pickup: the items' prints in print_log.csv (source walk-in, order #105), from the counts the price
+    uses (walkin_pricing.needs), one line per item and sheet size, so the Counter sees the work. Once."""
+    import csv
+    import jobs
+    import walkin_prices
+    import walkin_pricing
+    pl = walkin_prices.current()
+    path = routing.app_dir() / jobs.LOG_FILE
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    rows = []
+    for i in indexes:
+        item = order["items"][i]
+        try:
+            need = walkin_pricing.needs(pl, item, _rules(rules))
+        except Exception:
+            continue
+        p = walkin_pricing.product_of(item) if item["kind"] == "product" else None
+        for size in ("A4", "A3"):
+            col, bw = need.copies.get((size, "color"), 0), need.copies.get((size, "bw"), 0)
+            papers = [u for u in need.uses if u["kind"] == "paper" and u.get("size") == size]
+            if not col and not bw:
+                continue
+            sheets = sum(u.get("count") or 0 for u in papers)
+            colour = "mixed" if col and bw else "color" if col else "bw"
+            rows.append([stamp, f"#{order['number']} {item['folder']}", "", "", colour, "", size, "", "", "",
+                         "done at the counter", "done at the counter", sheets, "", "walk-in", f"#{order['number']}",
+                         p["name"] if p else "Document", item.get("qty", "") if p else "", size, col, bw,
+                         papers[0]["name"] if papers else ""])
+    if not rows:
+        return 0
+    try:
+        jobs._upgrade_header(path)
+        new = not path.exists()
+        with open(path, "a", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(jobs.LOG_COLUMNS)
+            w.writerows(rows)
+    except OSError:
+        pass  # the log must never stop an order
+    return len(rows)
+
+
+def _done_bookkeeping(order, indexes, rules=None):
+    """The prints logged and the paper taken, once per Leave for pickup (its key in order["stock_taken"])."""
+    key = f"done:{','.join(str(i) for i in indexes)}"
+    taken = order.setdefault("stock_taken", [])
+    if key in taken:
+        return
+    log_done(order, indexes, rules)
+    try:  # Inventory (19_03): the paper now, the finishing at Collected as for any order; never blocks
+        import inventory
+        inventory.take_done(order, indexes, rules=_rules(rules))
+    except Exception:
+        pass
+    taken.append(key)
+    save_order(order)
 
 
 def save_order(order):
@@ -350,14 +461,15 @@ def list_history():
     return out
 
 
-def place(items, priced, customer, source, loyalty_line, keep_data=True):
+def place(items, priced, customer, source, loyalty_line, keep_data=True, shelf="small", done_by_hand=False):
     """Make the order: the lowest free number, its folder with one subfolder per item, order.json.
     The total due is priced["due"] (the staff's rounding, priced["rounding"]): kept as changed_total.
     keep_data False (Don't keep): customer is only what was typed, with an id of its own and no record.
     Returns the order, or raises ValueError with the message for staff."""
     import walkin_pricing
     with LOCK:
-        number = next_number()
+        shelf = "big" if shelf == "big" else "small"
+        number = next_number(shelf)
         if number is None:
             raise ValueError(f"All order numbers #{FIRST}-#{LAST} are in use. Collect or cancel an order first.")
         folder = open_dir() / f"#{number}"
@@ -368,6 +480,8 @@ def place(items, priced, customer, source, loyalty_line, keep_data=True):
             (folder / sub).mkdir()
             out_items.append(dict(item, description=walkin_pricing.describe(item), folder=sub, price=line["price"],
                                   note=line["note"], working=line.get("working", []), file=None, sheets=None))
+            if done_by_hand:
+                out_items[-1]["done_by_hand"] = True  # Leave for pickup (2026-12-01_01): already made
         order = {"format": 1, "number": number, "source": source, "created": now(),
                  "customer": {"id": customer["id"], "name": customer.get("entered_name", customer["name"]),
                               "phone": customer.get("entered_phone", ""), "email": customer.get("entered_email", "")},
@@ -377,7 +491,14 @@ def place(items, priced, customer, source, loyalty_line, keep_data=True):
                  "changed_total": priced["due"] if priced.get("rounding") else None,
                  "rounding": priced.get("rounding"), "keep_data": bool(keep_data), "status": "waiting",
                  "times": {"placed": now(), "printed": None, "ready": None, "collected": None, "cancelled": None},
-                 "paid": None, "_folder": folder}
+                 "paid": None, "shelf": shelf, "_folder": folder}
+        if done_by_hand:  # nothing to print: straight to Ready for pickup, no .cdr, no parts, no cover sheet
+            order["done_by_hand"] = True
+            order["status"] = "ready_for_pickup"
+            order["times"]["printed"] = order["times"]["ready"] = now()
+            save_order(order)
+            _done_bookkeeping(order, list(range(len(out_items))))
+            return order
         save_order(order)
         prepare_products(order)
         return order
@@ -414,8 +535,10 @@ def round_items(order, rnd=None):
 
 
 def pending_items(order):
-    """Items added while the round before was still on the copiers: they print in a later round."""
-    return [(i, item) for i, item in enumerate(order["items"]) if round_of(item) > current_round(order)]
+    """Items added while the round before was still on the copiers: they print in a later round (items done at the
+    counter never wait)."""
+    return [(i, item) for i, item in enumerate(order["items"])
+            if round_of(item) > current_round(order) and not done_item(item)]
 
 
 def _ranges(numbers):
@@ -483,7 +606,7 @@ def price_with(order, new_items, rounding=None, pl=None, rules=None):
                                       rules=rules)
 
 
-def add_items(order, new_items, rounding=None, pl=None, rules=None):
+def add_items(order, new_items, rounding=None, pl=None, rules=None, done_by_hand=False):
     """Append new items to an open order (written safely, like place): their folders, CorelDRAW files and
     Options.txt; the whole order priced again (rounding reset, then the screen's applied); an "added" record. Returns
     the order. Raises ValueError with the message for staff."""
@@ -501,7 +624,7 @@ def add_items(order, new_items, rounding=None, pl=None, rules=None):
             raise ValueError("\n".join(priced["problems"]))
         before = price_due(order)
         parts = order.get("parts") or {}
-        sent = bool(parts)
+        sent = bool(parts) and not done_by_hand  # items done at the counter never print: no new round
         all_collected = sent and all(p["state"] == "collected" for p in parts.values())
         rnd = current_round(order)
         if sent:  # the items already sent print no more: the new ones get a round of their own
@@ -512,6 +635,8 @@ def add_items(order, new_items, rounding=None, pl=None, rules=None):
             (folder / sub).mkdir(exist_ok=True)
             order["items"].append(dict(item, description=walkin_pricing.describe(item), folder=sub, price=0.0,
                                        note="", working=[], file=None, sheets=None, round=rnd))
+            if done_by_hand:
+                order["items"][-1]["done_by_hand"] = True
         for item, line in zip(order["items"], priced["lines"]):  # every item's price and working, as placed now
             item.update(price=line["price"], note=line["note"], working=line.get("working", []))
         loyalty = priced.get("loyalty") or {}
@@ -520,14 +645,23 @@ def add_items(order, new_items, rounding=None, pl=None, rules=None):
         order["volume"], order["total"] = priced["volume"], priced["total"]
         order["changed_total"] = priced["due"] if priced.get("rounding") else None
         order["rounding"] = priced.get("rounding")
+        now_big = shelf_of(order) == "small" and suggest_shelf(order["items"], rules, pl) == "big"
+        if now_big:
+            order["shelf"] = "big"  # the number stays; staff move it to the big shelf
         order.setdefault("added", []).append({"time": now(), "items": list(range(first, len(order["items"]) + 1)),
-                                              "round": rnd, "total_before": before, "total_after": price_due(order)})
-        if all_collected:  # printed (or ready for pickup): the new round starts now
+                                              "round": rnd, "total_before": before, "total_after": price_due(order),
+                                              "done_by_hand": bool(done_by_hand), "now_big": now_big})
+        if done_by_hand:  # already done: the order stays as it is (Ready for pickup only when everything is done)
+            pass
+        elif all_collected:  # printed (or ready for pickup): the new round starts now
             next_round(order)
         elif not sent and order["status"] not in ("waiting", "ready_to_print"):
             order["status"] = "waiting"
         save_order(order)
         clear_cache()
+        if done_by_hand:
+            _done_bookkeeping(order, list(range(first - 1, len(order["items"]))), rules)
+            return refresh(order, rules)
         prepare_products(order, rules)
         return refresh(order, rules)
 
@@ -613,7 +747,7 @@ def missing(order):
     printed in an earlier round, or added for a later one, don't hold it up)."""
     out = []
     for i, item in enumerate(order["items"], start=1):
-        if round_of(item) != current_round(order):
+        if round_of(item) != current_round(order) or done_item(item):
             continue
         if item["kind"] == "document":
             if item_file(order, item) is None:

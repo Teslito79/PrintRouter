@@ -131,8 +131,8 @@ class Run:
         for i, item in enumerate(order["items"]):
             if fixed and fixed.get(i) is None:
                 continue
-            if wo.round_of(item) != wo.current_round(order):
-                continue  # printed in an earlier round, or added for a later one (2026-11-24_02)
+            if wo.round_of(item) != wo.current_round(order) or wo.done_item(item):
+                continue  # printed in an earlier round, added for a later one (24_02), or done at the counter (12-01)
             prepared = self.preparer.get(order, item)
             if prepared is None:
                 raise ValueError(f"item {i + 1} is still being checked")

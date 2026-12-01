@@ -98,6 +98,7 @@
     "min_gsm": 200,
     "paper_types": ["Thick 2(170 to 220 g/m2)", "Thick 3(221 to 256 g/m2)", "Thick 4(257 to 300 g/m2)", "Cardstock"]
   },
+  "walkin_big_order": {"a3": true, "spiral": true, "laminate_sheets_over": 20},
   "pieces_per_sheet": {
     "_help": "PrintHub products: how many pieces of each size (cut_mm, whole mm, WxH or HxW) fit on an A4 or A3 sheet (Tesla, 2026-11-12). Layout done fills in pieces per sheet from this; a missing sheet size means no number.",
     "85x55": {"A4": 8, "A3": 18},

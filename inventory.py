@@ -355,6 +355,22 @@ def take_for_part(order, pid, part, pl=None, rules=None):
     return done
 
 
+def take_done(order, indexes, pl=None, rules=None):
+    """Leave for pickup (2026-12-01_01): the paper of items done at the counter, taken when they are left. The caller
+    keeps it to once (order["stock_taken"])."""
+    import walkin_prices
+    import walkin_pricing
+    pl = pl or walkin_prices.current()
+    uses = []
+    for index in indexes:
+        item = order["items"][int(index)]
+        try:
+            uses += uses_of_need(walkin_pricing.needs(pl, item, rules), item, kinds=("paper",))
+        except Exception:
+            continue
+    return Inventory().take(uses, f"order #{order['number']}")
+
+
 def take_collected(order, pl=None, rules=None):
     """Walk-in: lamination, spiral, envelopes and label sheets when the order is Collected (once)."""
     import walkin_orders as wo

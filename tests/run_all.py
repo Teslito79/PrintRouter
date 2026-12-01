@@ -61,6 +61,16 @@ def counts(text):
     return passes, passes + fails, fails
 
 
+def orca_open():
+    """True while a real ORCA (this ADMIN folder's lock, already_open.py) is open on this PC."""
+    try:
+        r = subprocess.run([sys.executable, "-c", "import already_open, sys; sys.exit(0 if already_open.running() else 1)"],
+                           cwd=APP, capture_output=True, timeout=30)
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def python_processes():
     try:
         out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
@@ -71,6 +81,10 @@ def python_processes():
 
 
 def main(argv):
+    try:  # a failing check may hold any character ("←"): never crash on a console or pipe with another code page
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
     slow = "--slow" in argv
     names = [a for a in argv if not a.startswith("--")]
     files = sorted(TESTS.glob("test_*.py"))
@@ -80,6 +94,7 @@ def main(argv):
         files = [f for f in files if any(n in f.stem for n in names)]
     before = local_files()
     procs_before = python_processes()
+    real_orca = orca_open()
     env = dict(os.environ, PYTHONIOENCODING="utf-8", NO_SHOTS=os.environ.get("NO_SHOTS", "1"))
     total_ok = total = 0
     bad = []
@@ -113,11 +128,17 @@ def main(argv):
         if not good:
             bad.append(label(f))
     after = local_files()
+    real_orca = real_orca or orca_open()
     changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
     left = python_processes() - procs_before - {str(os.getpid())}
     print(f"\nTotal: {total_ok}/{total} checks, {len(files) - len(bad)}/{len(files)} files all green "
           f"({(time.time() - start) / 60:.1f} min). Logs: {logs}")
-    if changed:
+    if changed and real_orca:
+        # Tesla's own ORCA, open on this PC, writes its files itself (toner_state.json every 10 minutes): not a test
+        print("Safety: a real ORCA is open on this PC (it was never touched); it changed its own files meanwhile: "
+              + ", ".join(changed[:10]))
+        changed = []
+    elif changed:
         print("FAIL safety: ADMIN's local files changed: " + ", ".join(changed[:10]))
     else:
         print("Safety: ADMIN's local files are unchanged.")
