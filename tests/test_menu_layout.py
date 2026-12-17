@@ -80,9 +80,9 @@ W = [x for x in gc.get_objects() if isinstance(x, ws.WalkinScreen) and x.win.win
 W.win.geometry("1160x720+10+10"); pump(0.5)
 b = W.buttons
 rows = [[b[t].winfo_rooty() for t in row] for row in (("Get Quote", "Add Email", "Copy counter"), ("Print Jobs", "Orders"),
-                                                     ("Customers", "Leave for pickup"))]
-check("Walk-in: seven big buttons, three rows (… / Customers, Leave for pickup since 2026-12-01_01)",
-      len(b) == 7 and all(len(set(r)) == 1 for r in rows) and rows[0][0] < rows[1][0] < rows[2][0]
+                                                     ("Customers", "Leave for pickup", "Offers"))]
+check("Walk-in: eight big buttons, three rows (… / Customers, Leave for pickup (2026-12-01_01), Offers (2026-12-17_01))",
+      len(b) == 8 and all(len(set(r)) == 1 for r in rows) and rows[0][0] < rows[1][0] < rows[2][0]
       and all(x.cget("style") == "Walkin.TButton" for x in b.values())
       and len({(x.winfo_width(), x.winfo_height()) for x in b.values()}) == 1, rows)
 check("…lined up left: Print Jobs under Get Quote, Orders under Add Email, Customers under Print Jobs",

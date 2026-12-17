@@ -495,8 +495,10 @@ RECYCLED.clear(); C.refresh(); C.tree.selection_set(maria["id"]); C.forget(); pu
 check("Forget customer: the folder and the record are gone for good, the sales lines stay",
       not mfolder.exists() and maria["id"] not in wo.Customers().all and not RECYCLED
       and len(wo.read_sales()) == sales_before and not C.tree.exists(maria["id"]))
-check("nothing in the Customers list changes prices or orders (only these four buttons)",
-      [w.cget("text") for w in widgets(C.win, "TButton")] == ["← Back", "Open folder", "Loyalty…", "Edit details…", "Forget customer…"])
+check("nothing in the Customers list changes prices or orders (only these four buttons, and Open… for an offer "
+      "since 2026-12-17_01)",
+      [w.cget("text") for w in widgets(C.win, "TButton")] == ["← Back", "Open folder", "Loyalty…", "Edit details…",
+                                                             "Forget customer…", "Open…"])
 check("Orders has no Change price", "PriceDialog" not in dir(ws) and not hasattr(wo, "change_price"))
 C.back(); pump(0.2)
 print(f"\n{sum(results)}/{len(results)} passed")

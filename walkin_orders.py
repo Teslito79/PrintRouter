@@ -212,6 +212,11 @@ class Customers:
             if order["customer"]["id"] == gone["id"]:
                 order["customer"]["id"] = keep["id"]
                 save_order(order)
+        try:  # their offers follow (2026-12-17_01)
+            import offers
+            offers.repoint(gone["id"], keep["id"])
+        except Exception:
+            pass
         del self.all[gone["id"]]
         self.save()
         clear_cache()
@@ -261,6 +266,13 @@ class Customers:
             if open_numbers:
                 raise ValueError(f"{c['name'] or c['folder']} still has open orders "
                                  f"{', '.join(f'#{n}' for n in sorted(open_numbers))}.")
+            import offers  # an Open offer keeps the customer too (2026-12-17_01)
+            waiting = offers.open_for_customer(cid)
+            if waiting:
+                raise ValueError(f"{c['name'] or c['folder']} still has open offer"
+                                 f"{'s' if len(waiting) > 1 else ''} "
+                                 f"{', '.join(offers.number_text(o) for o in sorted(waiting, key=lambda o: o['number']))}"
+                                 f". Set it to Accepted or Declined first.")
             folder = customers_dir() / c["folder"]
             if folder.exists():
                 delete_for_good(folder)

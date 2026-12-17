@@ -460,16 +460,17 @@ class Screen:
 # ------------------------------------------------------------------ Walk-in
 
 class WalkinScreen(Screen):
-    """Big buttons in three rows (2026-11-19_08; Leave for pickup 2026-12-01_01): Get Quote, Add Email, Copy counter /
-    Print Jobs, Orders / Customers, Leave for pickup, left-aligned in the same columns."""
+    """Big buttons in three rows (2026-11-19_08; Leave for pickup 2026-12-01_01; Offers 2026-12-17_01): Get Quote,
+    Add Email, Copy counter / Print Jobs, Orders / Customers, Leave for pickup, Offers, left-aligned in the same
+    columns."""
 
     ROWS = ((("Get Quote", "open_quote_quote"), ("Add Email", "open_quote_email"), ("Copy counter", "open_copy_counter")),
             (("Print Jobs", "open_print_jobs"), ("Orders", "open_orders")),
-            (("Customers", "open_customers"), ("Leave for pickup", "open_quote_pickup")))
+            (("Customers", "open_customers"), ("Leave for pickup", "open_quote_pickup"), ("Offers", "open_offers")))
     HINTS = ("Get Quote: a customer at the counter (name and phone needed).   Add Email: an order that came by email.",
              "Copy counter: count copies made at the copier.   Print Jobs: orders ready to print.",
              "Orders: open orders, search, Collected.   Customers: spending and loyalty.   "
-             "Leave for pickup: a job done outside ORCA, with its price, straight to the pickup shelf.")
+             "Leave for pickup: a job done outside ORCA, with its price.   Offers: offers for big orders and companies.")
 
     def __init__(self, ctx, on_back):
         super().__init__(ctx, "Walk-in", on_back, size="1160x720")
@@ -522,6 +523,12 @@ class WalkinScreen(Screen):
     def open_customers(self):
         self.win.withdraw()
         CustomersScreen(self.ctx, on_back=self.show)
+
+    def open_offers(self):
+        """Offers (2026-12-17_01): a written record of offers, typed by staff."""
+        import offers_screens
+        self.win.withdraw()
+        offers_screens.OffersScreen(self.ctx, on_back=self.show)
 
     def open_copy_counter(self):
         self.win.withdraw()
@@ -1092,6 +1099,12 @@ class CustomersScreen(Screen):
             self.orders.heading(key, text=text, anchor="w")
             self.orders.column(key, width=width, stretch=stretch, anchor="e" if key == "amount" else "w")
         self.orders.grid(row=5, column=0, sticky="nsew")
+        self.orders.bind("<Double-Button-1>", lambda _e: self.open_offer())
+        below = ttk.Frame(f)
+        below.grid(row=6, column=0, sticky="w", pady=(6, 0))
+        self.open_offer_btn = ttk.Button(below, text="Open…", command=self.open_offer)
+        self.open_offer_btn.pack(side="left")
+        ttk.Label(below, text="Open… opens the selected offer.", style="Small.TLabel").pack(side="left", padx=(10, 0))
         self.rows = {}
         self.refresh()
         self.ready()
@@ -1169,6 +1182,15 @@ class CustomersScreen(Screen):
                                                               key=lambda x: x[0], reverse=True)
         for k, (day, number, items, amount, status) in enumerate(lines):
             self.orders.insert("", "end", iid=str(k), values=(day, f"#{number}", items, amount, status))
+        import offers  # their offers too (2026-12-17_01): "Offer O12 · Open · EUR 450.00", Open… opens it
+        mine = offers.for_customer(cid)
+        if mine:
+            self.orders_title.config(text=f"{r['name']}: orders and offers")
+        for o in mine:
+            self.orders.insert("", "end", iid=f"offer:{o['number']}", values=(
+                o["created"][:10], offers.number_text(o),
+                f"Offer {offers.number_text(o)} · {offers.STATUS_TEXT.get(o['status'], o['status'])} · "
+                f"{offers.price_text(o)}", offers.price_text(o).replace("EUR ", ""), "offer"))
 
     # -------------------------------------------------------------- buttons
 
@@ -1188,6 +1210,20 @@ class CustomersScreen(Screen):
             os.startfile(folder)
         except OSError as e:
             messagebox.showwarning(parent=self.win, title="ORCA", message=f"Could not open the folder.\n\n{e}")
+
+    def open_offer(self):
+        """Open… on an offer line: the offer form; Back returns here."""
+        sel = self.orders.selection()
+        if not sel or not sel[0].startswith("offer:"):
+            messagebox.showinfo(parent=self.win, title="ORCA", message="Select one of the offers in the list first.")
+            return
+        import offers_screens
+        self.win.withdraw()
+        offers_screens.open_offer(self.ctx, int(sel[0].split(":")[1]), on_back=self.back_from_offer)
+
+    def back_from_offer(self):
+        self.refresh()
+        self.show()
 
     def loyalty(self):
         cid = self.need()

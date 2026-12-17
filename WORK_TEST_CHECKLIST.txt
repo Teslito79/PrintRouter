@@ -116,3 +116,9 @@ Paper tests for walk-in orders (branch walk-in-rebuild, 2026-11-17)
    pickup, the price. Then your own phone, price 30, Big: a high number (Big order: #299 or the next one
    down), and Orders shows the yellow Big tag and "Ready for pickup (done at the counter)". Press
    Collected on both: each writes its price in the sales list. Nothing is printed.
+26. Offers: Walk-in > Offers > New offer. Type a company and a new phone, what they want and what
+   you offered, price 450,00. Drop a PDF on the drop box and add a JPG with Choose file…. Save: the
+   first-time question comes; Keep details gives O1, Open, EUR 450.00. Then New offer, Pick a
+   customer… (one already in Customers), what they want only, Save: O2, "no price yet". Select O1,
+   press Accepted: it leaves the Open list and shows under All. Type the company in Search: O1 is
+   found. Open folder on O1 shows the PDF and the JPG. Nothing is printed.
